@@ -3,42 +3,55 @@
 autonumber
 
 actor "Your app" as App
-participant "RunCoreBridge (SDK)" as SDK
-participant "EVM signer" as EVM
+participant "ZetHubBridge (SDK)" as SDK
+participant "EVM wallet lib" as Wallet
 participant "Source EVM chain" as Src
 database "Circle Iris" as Iris
 participant "Destination EVM chain" as Dst
 
-App -> SDK: createRequest(...)
-SDK -> Iris: get fee quote
-Iris --> SDK: fee
-SDK --> App: BridgeRequest
+App -> SDK: chainDetailsMap()
+SDK --> App: source and destination TokenWithChainDetails
 
-App -> SDK: bridge(request, onStatus)
+group Allowance check
+  App -> SDK: bridge.checkAllowance({ token, owner, amount })
+  SDK -> Src: read USDC.allowance(owner, tokenMessenger)
+  Src --> SDK: current allowance
+  SDK --> App: boolean
+end
 
-group Approve and burn on source
-  SDK -> EVM: writeContract(approve)
-  EVM -> Src: sign and submit
-  Src --> EVM: tx hash
-  SDK -> EVM: writeContract(depositForBurn)
-  EVM -> Src: sign and submit
-  Src --> EVM: tx hash
-  SDK -> EVM: waitForReceipt
+group Approve on source (if allowance is short)
+  App -> SDK: bridge.rawTxBuilder.approve({ token, owner })
+  SDK --> App: RawEvmTransaction (USDC.approve)
+  App -> Wallet: sign and broadcast
+  Wallet -> Src: submit
+  Src --> App: approve tx hash
+end
+
+group Burn on source
+  App -> SDK: bridge.rawTxBuilder.send({ sourceToken, destinationToken, amount, from, to })
+  SDK --> App: RawEvmTransaction (TokenMessenger.depositForBurn)
+  App -> Wallet: sign and broadcast
+  Wallet -> Src: submit
+  Src --> App: burn tx hash
 end
 
 group Attest
+  App -> SDK: attestation.waitFor(sourceNetwork, burnHash)
   SDK -> Iris: poll for attestation
   Iris --> SDK: message + attestation
+  SDK --> App: { message, attestation }
 end
 
 group Mint on destination
-  SDK -> EVM: switchChain(destination)
-  SDK -> EVM: writeContract(receiveMessage)
-  EVM -> Dst: sign and submit
-  Dst --> EVM: mint tx hash
-  SDK -> EVM: waitForReceipt
+  App -> SDK: bridge.rawTxBuilder.receive({ destinationToken, to, message, attestation })
+  SDK --> App: RawEvmTransaction (MessageTransmitter.receiveMessage)
+  App -> Wallet: switch chain, sign and broadcast
+  Wallet -> Dst: submit
+  Dst --> App: mint tx hash
 end
 
-SDK --> App: COMPLETED
-note over EVM: The EVM signer signs and submits every transaction.\nThe SDK switches chains between the burn and the mint.
+note over SDK
+  All three writes return unsigned RawEvmTransaction objects.
+  The wallet library (viem, ethers, wagmi, ...) signs and broadcasts.
+end note
 @enduml

@@ -3,46 +3,62 @@
 autonumber
 
 actor "Your app" as App
-participant "RunCoreBridge (SDK)" as SDK
-participant "EVM signer" as EVM
-participant "Stellar signer" as XLM
+participant "ZetHubBridge (SDK)" as SDK
+participant "EVM wallet lib" as EvmWallet
+participant "Stellar wallet lib" as XlmWallet
 participant "Source EVM chain" as Src
 database "Circle Iris" as Iris
 participant "Stellar (Soroban)" as Dst
 
-App -> SDK: createRequest(...)
-SDK -> Iris: get fee quote
-Iris --> SDK: fee
-SDK --> App: BridgeRequest
+App -> SDK: chainDetailsMap()
+SDK --> App: source (EVM) and destination (Stellar) TokenWithChainDetails
 
-App -> SDK: bridge(request, onStatus)
-SDK -> Dst: read recipient trustline
-note right of SDK: throws MISSING_TRUSTLINE if absent
+group Allowance check
+  App -> SDK: bridge.checkAllowance({ token: sourceToken, owner: evmAddress, amount })
+  SDK -> Src: read USDC.allowance
+  SDK --> App: boolean
+end
 
-group Approve and burn on EVM
-  SDK -> EVM: writeContract(approve)
-  EVM -> Src: sign and submit
-  Src --> EVM: tx hash
-  SDK -> EVM: writeContract(depositForBurnWithHook)
-  EVM -> Src: sign and submit
-  Src --> EVM: tx hash
-  SDK -> EVM: waitForReceipt
+group Approve on source (if allowance is short)
+  App -> SDK: bridge.rawTxBuilder.approve({ token: sourceToken, owner: evmAddress })
+  SDK --> App: RawEvmTransaction
+  App -> EvmWallet: sign and broadcast
+  EvmWallet -> Src: submit
+end
+
+group Burn on EVM
+  note right of SDK
+    mintRecipient is encoded as
+    the Stellar C-address bytes32
+    (not the EVM address padding).
+  end note
+  App -> SDK: bridge.rawTxBuilder.send({ sourceToken, destinationToken, amount, from: evmAddress, to: stellarCAddress })
+  SDK --> App: RawEvmTransaction (TokenMessenger.depositForBurn)
+  App -> EvmWallet: sign and broadcast
+  EvmWallet -> Src: submit
+  Src --> App: burn tx hash
 end
 
 group Attest
+  App -> SDK: attestation.waitFor(sourceNetwork, burnHash)
   SDK -> Iris: poll for attestation
   Iris --> SDK: message + attestation
+  SDK --> App: { message, attestation }
 end
 
-group Mint and forward on Stellar
-  SDK -> SDK: build mint_and_forward tx
-  SDK -> XLM: signTransaction(xdr, passphrase)
-  XLM --> SDK: signed xdr
-  SDK -> Dst: submit signed tx
-  Dst --> SDK: mint tx hash
+group Mint on Stellar
+  App -> SDK: bridge.rawTxBuilder.receive({ destinationToken, to: stellarCAddress, message, attestation })
+  SDK -> Dst: read trustline for recipient
+  SDK --> App: RawSorobanTransaction (message_transmitter.receive_message xdr)
+  App -> XlmWallet: sign xdr
+  XlmWallet --> App: signed xdr
+  App -> Dst: submit through Soroban RPC
+  Dst --> App: mint tx hash
 end
 
-SDK --> App: COMPLETED
-note over EVM: The EVM signer signs and submits.
-note over XLM: The Stellar signer only signs.\nThe SDK submits through Soroban RPC.
+note over EvmWallet, XlmWallet
+  Two wallets, one flow.
+  The SDK never sees keys or submits;
+  it only builds and returns unsigned txs.
+end note
 @enduml

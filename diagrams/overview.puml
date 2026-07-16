@@ -3,31 +3,49 @@
 autonumber
 
 actor "Your app" as App
-participant "RunCoreBridge (SDK)" as SDK
-participant "Signer" as Signer
+participant "ZetHubBridge (SDK)" as SDK
+participant "Wallet lib" as Wallet
 participant "Source chain" as Src
 database "Circle Iris" as Iris
 participant "Destination chain" as Dst
 
-App -> SDK: bridge(request, onStatus)
+group Discover
+  App -> SDK: chainDetailsMap()
+  SDK --> App: supported chains and tokens
+end
+
+group Approve (if allowance is short)
+  App -> SDK: bridge.rawTxBuilder.approve(...)
+  SDK --> App: RawTransaction
+  App -> Wallet: sign and broadcast
+  Wallet -> Src: submit
+end
 
 group Burn on source
-  SDK -> Signer: sign the burn
-  Signer -> Src: submit
-  Src --> SDK: burn confirmed
+  App -> SDK: bridge.rawTxBuilder.send(...)
+  SDK --> App: RawTransaction
+  App -> Wallet: sign and broadcast
+  Wallet -> Src: submit
+  Src --> App: burn tx hash
 end
 
 group Attest (off chain)
+  App -> SDK: attestation.waitFor(sourceNetwork, burnHash)
   SDK -> Iris: poll for attestation
   Iris --> SDK: message + attestation
+  SDK --> App: { message, attestation }
 end
 
 group Mint on destination
-  SDK -> Signer: sign the mint
-  Signer -> Dst: submit
-  Dst --> SDK: mint confirmed
+  App -> SDK: bridge.rawTxBuilder.receive(...)
+  SDK --> App: RawTransaction
+  App -> Wallet: sign and broadcast
+  Wallet -> Dst: submit
 end
 
-SDK --> App: onStatus updates throughout, then COMPLETED
-note over SDK, Iris: The SDK drives all three steps in one call.\nIt asks your signer to sign at each step.
+note over SDK
+  The SDK is stateless and never touches keys.
+  Every write returns an unsigned RawTransaction.
+  Your app signs and broadcasts with any wallet library.
+end note
 @enduml
