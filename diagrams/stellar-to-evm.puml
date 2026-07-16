@@ -1,0 +1,47 @@
+@startuml
+!theme bluegray
+autonumber
+
+actor "Your app" as App
+participant "RunCoreBridge (SDK)" as SDK
+participant "Stellar signer" as XLM
+participant "EVM signer" as EVM
+participant "Stellar (Soroban)" as Src
+database "Circle Iris" as Iris
+participant "Destination EVM chain" as Dst
+
+App -> SDK: createRequest(...)
+SDK -> Iris: get fee quote
+Iris --> SDK: fee
+SDK --> App: BridgeRequest
+
+App -> SDK: bridge(request, onStatus)
+
+group Approve and burn on Stellar
+  SDK -> SDK: build approve tx
+  SDK -> XLM: signTransaction(xdr, passphrase)
+  XLM --> SDK: signed xdr
+  SDK -> Src: submit approve
+  SDK -> SDK: build deposit_for_burn tx
+  SDK -> XLM: signTransaction(xdr, passphrase)
+  XLM --> SDK: signed xdr
+  SDK -> Src: submit burn
+  Src --> SDK: burn confirmed
+end
+
+group Attest
+  SDK -> Iris: poll for attestation
+  Iris --> SDK: message + attestation
+end
+
+group Mint on EVM
+  SDK -> EVM: writeContract(receiveMessage)
+  EVM -> Dst: sign and submit
+  Dst --> EVM: mint tx hash
+  SDK -> EVM: waitForReceipt
+end
+
+SDK --> App: COMPLETED
+note over XLM: The Stellar signer only signs. The SDK submits to Soroban.
+note over EVM: The EVM signer signs and submits the mint.
+@enduml

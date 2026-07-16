@@ -1,0 +1,44 @@
+@startuml
+!theme bluegray
+autonumber
+
+actor "Your app" as App
+participant "RunCoreBridge (SDK)" as SDK
+participant "EVM signer" as EVM
+participant "Source EVM chain" as Src
+database "Circle Iris" as Iris
+participant "Destination EVM chain" as Dst
+
+App -> SDK: createRequest(...)
+SDK -> Iris: get fee quote
+Iris --> SDK: fee
+SDK --> App: BridgeRequest
+
+App -> SDK: bridge(request, onStatus)
+
+group Approve and burn on source
+  SDK -> EVM: writeContract(approve)
+  EVM -> Src: sign and submit
+  Src --> EVM: tx hash
+  SDK -> EVM: writeContract(depositForBurn)
+  EVM -> Src: sign and submit
+  Src --> EVM: tx hash
+  SDK -> EVM: waitForReceipt
+end
+
+group Attest
+  SDK -> Iris: poll for attestation
+  Iris --> SDK: message + attestation
+end
+
+group Mint on destination
+  SDK -> EVM: switchChain(destination)
+  SDK -> EVM: writeContract(receiveMessage)
+  EVM -> Dst: sign and submit
+  Dst --> EVM: mint tx hash
+  SDK -> EVM: waitForReceipt
+end
+
+SDK --> App: COMPLETED
+note over EVM: The EVM signer signs and submits every transaction.\nThe SDK switches chains between the burn and the mint.
+@enduml

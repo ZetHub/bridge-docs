@@ -1,0 +1,11 @@
+{
+  "title": "Bridging",
+  "defaultOpen": false,
+  "pages": [
+    "overview",
+    "attestation",
+    "evm-to-evm",
+    "evm-to-stellar",
+    "stellar-to-evm"
+  ]
+}

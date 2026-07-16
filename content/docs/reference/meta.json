@@ -1,0 +1,5 @@
+{
+  "title": "Reference",
+  "defaultOpen": false,
+  "pages": ["networks", "contracts", "api", "types", "errors"]
+}

@@ -1,0 +1,33 @@
+@startuml
+!theme bluegray
+autonumber
+
+actor "Your app" as App
+participant "RunCoreBridge (SDK)" as SDK
+participant "Signer" as Signer
+participant "Source chain" as Src
+database "Circle Iris" as Iris
+participant "Destination chain" as Dst
+
+App -> SDK: bridge(request, onStatus)
+
+group Burn on source
+  SDK -> Signer: sign the burn
+  Signer -> Src: submit
+  Src --> SDK: burn confirmed
+end
+
+group Attest (off chain)
+  SDK -> Iris: poll for attestation
+  Iris --> SDK: message + attestation
+end
+
+group Mint on destination
+  SDK -> Signer: sign the mint
+  Signer -> Dst: submit
+  Dst --> SDK: mint confirmed
+end
+
+SDK --> App: onStatus updates throughout, then COMPLETED
+note over SDK, Iris: The SDK drives all three steps in one call.\nIt asks your signer to sign at each step.
+@enduml
