@@ -4,7 +4,7 @@ export const docsImageRoute = "/og/docs";
 export const docsContentRoute = "/llms.mdx/docs";
 
 export const gitConfig = {
-  user: "ZetHub-Operations",
-  repo: "zethub-bridge",
+  user: "ZetHub",
+  repo: "cctp-bridge",
   branch: "main",
 };
